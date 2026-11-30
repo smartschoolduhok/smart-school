@@ -1,0 +1,23 @@
+// Production configuration. Used only by scripts/deploy-production.mjs and the
+// production migration/backup commands, which run Wrangler from THIS folder so
+// the STAGING config at the repository root can never be applied to Production.
+// The Pages project has no Git integration: merging to main never deploys here.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "smart-school",
+  "compatibility_date": "2026-04-13",
+  "pages_build_output_dir": "../../dist",
+  "compatibility_flags": ["nodejs_compat"],
+  "vars": { "APP_ENV": "production" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "smart-school-production-db",
+      "database_id": "465f8e3b-3d1d-4579-a1ba-eca1f87cda04",
+      "migrations_dir": "../../migrations"
+    }
+  ],
+  "r2_buckets": [
+    { "binding": "HOMEWORK_FILES", "bucket_name": "smart-school-homework-production" }
+  ]
+}

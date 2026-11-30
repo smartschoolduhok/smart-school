@@ -1,6 +1,6 @@
 name: Uptime check
 
-# Every 15 minutes, ask the deployed app whether it can reach its database.
+# Every 15 minutes, ask each deployed app (STAGING and Production) whether it can reach its database.
 # Three failed attempts in a row send a Telegram alert (when the repository
 # secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set) and fail the run.
 on:
@@ -19,8 +19,16 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - environment: STAGING
+            url: https://smart-school-staging.pages.dev/api/health
+          - environment: Production
+            url: https://smart-school-61z.pages.dev/api/health
     env:
-      HEALTH_URL: ${{ vars.HEALTH_URL || 'https://smart-school-staging.pages.dev/api/health' }}
+      HEALTH_URL: ${{ matrix.url }}
     steps:
       - name: Probe /api/health
         id: probe
@@ -48,6 +56,6 @@ jobs:
             echo "Telegram secrets are not set; skipping alert."
             exit 0
           fi
-          text=$(printf '🔴 Smart School لا يستجيب\n%s\nآخر رد: HTTP %s بعد 3 محاولات\n%s' "$HEALTH_URL" "${LAST_STATUS:-000}" "$(date -u +%Y-%m-%dT%H:%MZ)")
+          text=$(printf '🔴 Smart School (%s) لا يستجيب\n%s\nآخر رد: HTTP %s بعد 3 محاولات\n%s' "${{ matrix.environment }}" "$HEALTH_URL" "${LAST_STATUS:-000}" "$(date -u +%Y-%m-%dT%H:%MZ)")
           curl -s --max-time 15 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=${text}" > /dev/null
