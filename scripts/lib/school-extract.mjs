@@ -111,6 +111,71 @@ export function extractSchool(exportSql, { schoolId, exclude = [] }) {
   } finally { db.close(); }
 }
 
+/**
+ * Rewrite a dump so `wrangler d1 execute --remote --file` can load it into an empty D1:
+ *  - every CREATE TABLE first, then rows parent tables before child tables (foreign
+ *    keys stay valid even if D1 commits the import in several parts), rows by rowid;
+ *  - no statement above `maxStatementBytes` (D1 rejects SQL longer than 100 KB): a long
+ *    TEXT value is stored in parts in a temporary table and reassembled inside SQLite,
+ *    so CHECK constraints (e.g. json_valid) only ever see the complete value;
+ *  - sequence counters, then indexes, views and triggers after all rows.
+ */
+export function d1LoadSql(dumpSql, { maxStatementBytes = 90000 } = {}) {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('PRAGMA foreign_keys=OFF'); db.exec(dumpSql);
+    const objects = db.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY rowid").all();
+    const tables = objects.filter(o => o.type === 'table').map(o => o.name);
+    // Parents before children (self-references ignored; rowid order handles them).
+    const parents = new Map(tables.map(t => [t, new Set(foreignKeys(db, t).map(fk => fk.parent).filter(p => p !== t && tables.includes(p)))]));
+    const order = [], placed = new Set();
+    while (order.length < tables.length) {
+      const ready = tables.filter(t => !placed.has(t) && [...parents.get(t)].every(p => placed.has(p)));
+      if (!ready.length) throw new Error('Foreign key cycle between tables: ' + tables.filter(t => !placed.has(t)).join(', '));
+      for (const t of ready) { order.push(t); placed.add(t); }
+    }
+    const bytes = text => Buffer.byteLength(text);
+    const out = ['PRAGMA defer_foreign_keys=TRUE;'];
+    for (const o of objects.filter(o => o.type === 'table')) out.push(`${o.sql};`);
+    const CHUNKS = '_load_chunks';
+    let usedChunks = false, chunkedValues = 0;
+    const partSize = Math.floor((maxStatementBytes - 200) / 4);   // characters; UTF-8 is at most 4 bytes each
+    for (const table of order) {
+      const cols = db.prepare(`SELECT name FROM pragma_table_info(${sqlLiteral(table)})`).all().map(r => r.name);
+      for (const row of db.prepare(`SELECT * FROM ${quoteId(table)} ORDER BY rowid`).all()) {
+        const literals = cols.map(c => sqlLiteral(row[c]));
+        let statement = `INSERT INTO ${quoteId(table)} (${cols.map(quoteId).join(',')}) VALUES(${literals.join(',')});`;
+        if (bytes(statement) > maxStatementBytes) {
+          if (!usedChunks) { out.push(`CREATE TABLE ${CHUNKS}(k TEXT NOT NULL, seq INTEGER NOT NULL, part TEXT NOT NULL);`); usedChunks = true; }
+          const values = cols.map((c, i) => {
+            const value = row[c];
+            if (value instanceof Uint8Array && bytes(literals[i]) > 1000) throw new Error(`Oversized BLOB in ${table}.${c} is not supported`);
+            if (typeof value !== 'string' || bytes(literals[i]) <= 1000) return literals[i];
+            const key = `${table}:${chunkedValues++}`;
+            const chars = Array.from(value);   // never split a surrogate pair
+            for (let start = 0, seq = 0; start < chars.length; start += partSize, seq++) {
+              out.push(`INSERT INTO ${CHUNKS} VALUES(${sqlLiteral(key)},${seq},${sqlLiteral(chars.slice(start, start + partSize).join(''))});`);
+            }
+            return `(SELECT group_concat(part, '' ORDER BY seq) FROM ${CHUNKS} WHERE k = ${sqlLiteral(key)})`;
+          });
+          statement = `INSERT INTO ${quoteId(table)} (${cols.map(quoteId).join(',')}) VALUES(${values.join(',')});`;
+          if (bytes(statement) > maxStatementBytes) throw new Error(`Row in ${table} is still too long after splitting`);
+        }
+        out.push(statement);
+      }
+    }
+    if (usedChunks) out.push(`DROP TABLE ${CHUNKS};`);
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get()) {
+      out.push('DELETE FROM sqlite_sequence;');
+      for (const s of db.prepare('SELECT name, seq FROM sqlite_sequence ORDER BY name').all()) if (tables.includes(s.name)) out.push(`INSERT INTO sqlite_sequence VALUES(${sqlLiteral(s.name)},${sqlLiteral(s.seq)});`);
+    }
+    for (const kind of ['index', 'view', 'trigger']) for (const o of objects.filter(o => o.type === kind)) out.push(`${o.sql};`);
+    const longest = Math.max(...out.map(bytes));
+    if (longest > maxStatementBytes) throw new Error(`A statement is ${longest} bytes`);
+    return { sql: out.join('\n') + '\n', report: { tables: tables.length, chunkedValues, longestStatement: longest, order } };
+  } finally { db.close(); }
+}
+
 /** Load a dump and return per-table row digests for the given school (and FK violations). */
 export function inspectDump(sql, schoolId) {
   const db = new DatabaseSync(':memory:');
