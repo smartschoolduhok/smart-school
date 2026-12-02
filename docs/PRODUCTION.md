@@ -36,9 +36,9 @@ npm run db:migrate:production
 
 ## نقل مدرسة من STAGING
 
-`npm run school:extract -- --backup FULL.sql --school ID --output SCHOOL.sql [--exclude "table:WHERE"]...`
+`npm run school:extract -- --backup FULL.sql --school ID --output SCHOOL.sql --d1-load LOAD.sql [--exclude "table:WHERE"]...`
 
-يستخرج مدرسة وحدة من تصدير D1 كامل مع نفس الأرقام وسجل الـ migrations والجداول المشتركة، ويستبعد بيانات الاختبار وكل ما يعتمد عليها. الملف يُفحص بـ `backup:tools manifest/verify` (استعادة D1 محلية مطابقة) قبل تحميله.
+يستخرج مدرسة وحدة من تصدير D1 كامل مع نفس الأرقام وسجل الـ migrations والجداول المشتركة، ويستبعد بيانات الاختبار وكل ما يعتمد عليها. الملف `SCHOOL.sql` يُفحص بـ `backup:tools manifest/verify` (استعادة D1 محلية مطابقة). `LOAD.sql` هو نفس البيانات بصيغة يقبلها استيراد D1 البعيد: الجداول الأب قبل الأبناء، وما في أمر أطول من حد D1 (100 KB) لأن القيم الطويلة تنقسم بجدول مؤقت وتنجمع داخل القاعدة. جرّبه أولًا بـ `wrangler d1 execute --local --file` وقارن التصدير، بعدها `cd deploy/production` و`wrangler d1 execute smart-school-production-db --remote --file LOAD.sql`.
 
 ## النسخ الاحتياطي والمراقبة
 

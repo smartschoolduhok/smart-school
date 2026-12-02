@@ -80,3 +80,26 @@ test('the Production config is isolated from STAGING and the deploy script runs 
   assert.match(deploy, /--confirm production/);
   assert.match(deploy, /No migrations to apply/);
 });
+
+test('the D1 load file keeps every statement under the D1 limit, loads parents first and round-trips exactly', async () => {
+  const { d1LoadSql } = await import('../scripts/lib/school-extract.mjs');
+  const { sql } = exportFixture();
+  const { sql: dump } = extractSchool(sql, { schoolId: 1 });
+  // A large JSON snapshot, like a timetable version, must survive splitting and its json_valid CHECK.
+  const big = JSON.stringify({ entries: Array.from({ length: 4000 }, (_, i) => ({ i, name: 'حصة رياضيات ' + i })) });
+  const withBig = dump + `\nINSERT INTO import_jobs (id, school_id, import_type, status, summary_json) VALUES (9001, 1, 'students', 'completed', ${sqlLiteral(big)});\n`;
+  const { sql: load, report } = d1LoadSql(withBig, { maxStatementBytes: 20000 });
+  assert.ok(report.chunkedValues >= 1, 'the big value is split');
+  assert.ok(report.longestStatement <= 20000);
+  assert.ok(report.order.indexOf('schools') < report.order.indexOf('students'), 'parents before children');
+  assert.ok(report.order.indexOf('students') < report.order.indexOf('student_enrollments'));
+  const a = new DatabaseSync(':memory:'), b = new DatabaseSync(':memory:');
+  a.exec('PRAGMA foreign_keys=OFF'); a.exec(withBig);
+  b.exec('PRAGMA foreign_keys=ON'); b.exec(load);   // enforced foreign keys: parents really come first
+  assert.equal(b.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE name = '_load_chunks'").get().n, 0, 'the helper table is dropped');
+  assert.equal(b.prepare('SELECT summary_json FROM import_jobs WHERE id = 9001').get().summary_json, big);
+  for (const { name } of a.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all()) {
+    assert.deepEqual(b.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all(), a.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all(), name);
+  }
+  assert.equal(b.prepare('PRAGMA foreign_key_check').all().length, 0);
+});
