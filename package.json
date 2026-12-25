@@ -12,7 +12,7 @@
     },
     "@hono/vite-dev-server": {
       "@hono/node-server": "2.1.7",
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.23"
     }
   },
   "scripts": {
