@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createManifest, retentionPlan } from '../scripts/lib/backup-verification.mjs';
 import { restoreLocalD1 } from '../scripts/lib/backup-local-d1.mjs';
 import { STATUS_FILE, dailyFolderName, failureAlertText, loadCatalog, runDailyBackup, selectPrunable } from '../scripts/lib/daily-backup.mjs';
@@ -72,4 +74,22 @@ test('pruning removes only old daily-job folders and never pre-migration, manual
   assert.ok(prunable.includes(sameDaySecond), 'a second backup on the same day is not a daily keeper');
   assert.ok(prunable.length >= 25 && prunable.length <= 34, String(prunable.length));
   assert.deepEqual(loadCatalog(root, { ...target, database_name: 'another-db' }), []);
+});
+
+test('the scheduled task starts the backup through the hidden launcher', () => {
+  const register = readFileSync(new URL('../scripts/register-daily-backup-task.ps1', import.meta.url), 'utf8');
+  assert.match(register, /New-ScheduledTaskAction -Execute \$wscript /);
+  assert.match(register, /\/\/E:JScript `"\$launcher`" `"\$NodePath`"/);
+});
+
+test('the hidden launcher passes arguments through and returns the exit code', { skip: process.platform !== 'win32' }, () => {
+  const root = newRoot(), script = join(root, 'probe with space.cjs'), output = join(root, 'args.json');
+  writeFileSync(script, "require('node:fs').writeFileSync(process.argv[2], JSON.stringify(process.argv.slice(3))); process.exit(7);");
+  const launcher = fileURLToPath(new URL('../scripts/run-hidden.js', import.meta.url));
+  const args = ['--root', 'C:\\Some Folder\\', 'plain'];
+  // Quoted the way Task Scheduler stores them; WSH does not unescape backslashes.
+  const quoted = [launcher, process.execPath, script, output, ...args].map(arg => `"${arg}"`);
+  const run = spawnSync('wscript.exe', ['//B', '//Nologo', '//E:JScript', ...quoted], { timeout: 30_000, windowsVerbatimArguments: true });
+  assert.equal(run.status, 7);
+  assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), args);
 });
