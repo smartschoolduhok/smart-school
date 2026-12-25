@@ -33,9 +33,11 @@ const sha = git('rev-parse', 'HEAD');
 if (sha !== git('rev-parse', 'origin/main')) fail('Local main is not equal to origin/main; pull or push first.');
 
 if (!values['skip-ci-check']) {
-  const checks = run('gh', ['api', `repos/${REPO}/commits/${sha}/check-runs`, '--jq', '[.check_runs[] | select(.name=="validate") | .conclusion] | join(",")']);
+  // Ask for "validate" by name: the scheduled uptime check adds runs to the same commit every
+  // day, so an unfiltered first page (30 runs) soon no longer contains it. The latest run decides.
+  const checks = run('gh', ['api', `repos/${REPO}/commits/${sha}/check-runs?check_name=validate&per_page=100`, '--jq', '.check_runs | sort_by(.started_at) | last | .conclusion // ""']);
   if (checks.status !== 0) fail('Could not read CI status with gh.');
-  if (!checks.stdout.trim().split(',').includes('success')) fail(`CI "validate" has not succeeded for ${sha.slice(0, 7)} (got: ${checks.stdout.trim() || 'none'}).`);
+  if (checks.stdout.trim() !== 'success') fail(`CI "validate" has not succeeded for ${sha.slice(0, 7)} (got: ${checks.stdout.trim() || 'none'}).`);
 }
 
 const pending = run(process.execPath, [wrangler, 'd1', 'migrations', 'list', DATABASE, '--remote'], { cwd: productionDir, env: { ...process.env, CI: '1' } });

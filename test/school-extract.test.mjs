@@ -79,6 +79,8 @@ test('the Production config is isolated from STAGING and the deploy script runs 
   assert.match(deploy, /cwd: productionDir/);
   assert.match(deploy, /--confirm production/);
   assert.match(deploy, /No migrations to apply/);
+  assert.match(deploy, /check-runs\?check_name=validate/, 'CI is looked up by name, not on the first page of all runs');
+  assert.match(deploy, /checks\.stdout\.trim\(\) !== 'success'/, 'the latest validate run must have succeeded');
 });
 
 test('the D1 load file keeps every statement under the D1 limit, loads parents first and round-trips exactly', async () => {
