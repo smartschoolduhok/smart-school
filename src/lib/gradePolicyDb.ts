@@ -82,6 +82,7 @@ export function gradeCalculationSettingsForPolicy(
     exemption_enabled: policy.policy_kind === 'non_terminal'
       && (policy.exemption_enabled === 1 || policy.exemption_enabled === true),
     minimum_monthly_exams_per_term: policy.minimum_monthly_exams_per_term,
+    fraction_rounding_mode: policy.fraction_rounding_mode,
   };
 }
 

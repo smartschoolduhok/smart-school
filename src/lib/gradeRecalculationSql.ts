@@ -1,3 +1,17 @@
+const POLICY_ROUNDING_SQL = "COALESCE(policy.fraction_rounding_mode, 'nearest')";
+
+/**
+ * SQL form of roundGradeFraction() for the non-negative values stored in grades.
+ * The tiny offset settles binary ties (44.6665) the same way the calculator does.
+ */
+function roundedSql(value: string, mode = 'fraction_rounding_mode'): string {
+  return `CASE ${mode}
+            WHEN 'ceil' THEN CAST(ROUND(${value} + 0.0000001, 3) + 0.9999 AS INTEGER)
+            WHEN 'none' THEN ROUND(${value} + 0.0000001, 3)
+            ELSE ROUND(${value})
+          END`;
+}
+
 /**
  * Recalculates every derived grade value for one school in a single set-based
  * statement. Keep this in parity with calculateGrades(); focused tests execute
@@ -20,6 +34,7 @@ export const RECALCULATE_SCHOOL_GRADES_SQL = `
         ELSE 1
       END AS exemption_enabled,
       COALESCE(policy.minimum_monthly_exams_per_term, 2) AS minimum_monthly_exams_per_term,
+      ${POLICY_ROUNDING_SQL} AS fraction_rounding_mode,
       gs.first_term_input_mode,
       gs.second_term_input_mode,
       gs.mid_year_exam_enabled,
@@ -30,12 +45,12 @@ export const RECALCULATE_SCHOOL_GRADES_SQL = `
           AND ((COALESCE(policy.minimum_monthly_exams_per_term, 2)=1
                 AND (g.first_month IS NOT NULL OR g.second_month IS NOT NULL))
                OR (g.first_month IS NOT NULL AND g.second_month IS NOT NULL))
-          THEN ROUND((COALESCE(g.first_month,0) + COALESCE(g.second_month,0)) /
+          THEN ${roundedSql(`(COALESCE(g.first_month,0) + COALESCE(g.second_month,0)) /
             CAST((CASE WHEN g.first_month IS NOT NULL THEN 1 ELSE 0 END
-                + CASE WHEN g.second_month IS NOT NULL THEN 1 ELSE 0 END) AS REAL))
+                + CASE WHEN g.second_month IS NOT NULL THEN 1 ELSE 0 END) AS REAL)`, POLICY_ROUNDING_SQL)}
         WHEN gs.first_term_input_mode = 'direct'
           AND g.first_term_grade IS NOT NULL
-          THEN ROUND(g.first_term_grade)
+          THEN ${roundedSql('g.first_term_grade', POLICY_ROUNDING_SQL)}
         ELSE NULL
       END AS first_term_average,
       CASE
@@ -43,12 +58,12 @@ export const RECALCULATE_SCHOOL_GRADES_SQL = `
           AND ((COALESCE(policy.minimum_monthly_exams_per_term, 2)=1
                 AND (g.third_month IS NOT NULL OR g.fourth_month IS NOT NULL))
                OR (g.third_month IS NOT NULL AND g.fourth_month IS NOT NULL))
-          THEN ROUND((COALESCE(g.third_month,0) + COALESCE(g.fourth_month,0)) /
+          THEN ${roundedSql(`(COALESCE(g.third_month,0) + COALESCE(g.fourth_month,0)) /
             CAST((CASE WHEN g.third_month IS NOT NULL THEN 1 ELSE 0 END
-                + CASE WHEN g.fourth_month IS NOT NULL THEN 1 ELSE 0 END) AS REAL))
+                + CASE WHEN g.fourth_month IS NOT NULL THEN 1 ELSE 0 END) AS REAL)`, POLICY_ROUNDING_SQL)}
         WHEN gs.second_term_input_mode = 'direct'
           AND g.second_term_grade IS NOT NULL
-          THEN ROUND(g.second_term_grade)
+          THEN ${roundedSql('g.second_term_grade', POLICY_ROUNDING_SQL)}
         ELSE NULL
       END AS second_term_average
     FROM grades AS g
@@ -77,7 +92,7 @@ export const RECALCULATE_SCHOOL_GRADES_SQL = `
             + mid_year_exam_enabled
             + CASE WHEN second_term_input_mode != 'disabled' THEN 1 ELSE 0 END
           ) > 0
-          THEN ROUND((
+          THEN ${roundedSql(`(
             CASE WHEN first_term_input_mode != 'disabled' THEN first_term_average ELSE 0 END
             + CASE WHEN mid_year_exam_enabled = 1 THEN mid_year_exam ELSE 0 END
             + CASE WHEN second_term_input_mode != 'disabled' THEN second_term_average ELSE 0 END
@@ -85,7 +100,7 @@ export const RECALCULATE_SCHOOL_GRADES_SQL = `
             CASE WHEN first_term_input_mode != 'disabled' THEN 1 ELSE 0 END
             + mid_year_exam_enabled
             + CASE WHEN second_term_input_mode != 'disabled' THEN 1 ELSE 0 END
-          ) AS REAL))
+          ) AS REAL)`)}
         ELSE NULL
       END AS annual_effort
     FROM term_values
@@ -106,7 +121,7 @@ export const RECALCULATE_SCHOOL_GRADES_SQL = `
         WHEN final_exam_enabled = 0 THEN annual_effort
         WHEN exemption_enabled = 1 AND annual_effort >= exemption_grade THEN annual_effort
         WHEN final_exam IS NULL THEN NULL
-        ELSE ROUND((annual_effort + final_exam) / 2.0)
+        ELSE ${roundedSql('(annual_effort + final_exam) / 2.0')}
       END AS final_grade
     FROM annual_values
   ),

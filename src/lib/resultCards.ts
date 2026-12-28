@@ -4,6 +4,7 @@ import {
   type GradeSchemeSettings,
   type RawGradeField,
 } from './gradeScheme.ts';
+import { roundGradeFraction, type FractionRoundingMode } from './gradePolicy.ts';
 import {
   isResultCardNumericColumnKey,
   resultCardAppreciation,
@@ -64,6 +65,7 @@ export interface ResultCardSettings extends GradeSchemeSettings {
   general_exemption_min_subject_grade: number;
   exemption_enabled?: number | boolean;
   minimum_monthly_exams_per_term?: number;
+  fraction_rounding_mode?: FractionRoundingMode;
 }
 
 export interface ResultCardIncompleteSubject {
@@ -134,9 +136,9 @@ function blankGrade(subject: ResultCardSubject): ResultCardGrade {
   };
 }
 
-function roundedAverage(values: number[]): number | null {
+function roundedAverage(values: number[], mode?: FractionRoundingMode): number | null {
   if (values.length === 0) return null;
-  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
+  return roundGradeFraction(values.reduce((sum, value) => sum + value, 0) / values.length, mode);
 }
 
 function missingAnnualGradeFields(
@@ -245,6 +247,7 @@ export function calculateResultCardColumnAverages(
     }
     averages[key] = roundedAverage(
       expectedGrades.map((grade) => grade?.[key] as number),
+      settings.fraction_rounding_mode,
     );
   }
 
@@ -257,6 +260,8 @@ export function evaluateResultCard(
   settingsInput: ResultCardSettings,
   academicYear: ResultCardAcademicYear | null,
   gradeBasis: 'effective_grade' | 'annual_effort' = 'effective_grade',
+  // Only for cards without an annual policy; a policy applies its own limit.
+  maxCompletionSubjects: number | null = null,
 ): ResultCardEvaluation {
   if (!academicYear) {
     return { ok: false, code: 'no_active_academic_year' };
@@ -294,7 +299,7 @@ export function evaluateResultCard(
   const annualEfforts = annualDataComplete
     ? countedGrades.map((grade) => grade.annual_effort as number)
     : [];
-  const annualEffortAverage = annualDataComplete ? roundedAverage(annualEfforts) : null;
+  const annualEffortAverage = annualDataComplete ? roundedAverage(annualEfforts, settings.fraction_rounding_mode) : null;
   const minAnnualEffort = annualDataComplete ? Math.min(...annualEfforts) : null;
   const exemptionEnabled = gradeBasis !== 'annual_effort' &&
     settings.exemption_enabled !== false && settings.exemption_enabled !== 0;
@@ -367,7 +372,7 @@ export function evaluateResultCard(
   });
 
   const displaySubjectIds = new Set(displaySubjects.map((subject) => subject.id));
-  const displayGrades = evaluatedGrades.filter(
+  let displayGrades = evaluatedGrades.filter(
     (grade) => displaySubjectIds.has(grade.subject_id),
   );
   const countedEvaluatedGrades = evaluatedGrades.filter(
@@ -382,6 +387,15 @@ export function evaluateResultCard(
     if (!isFiniteNumber(grade.annual_effort)) return null;
     return grade.annual_effort >= settings.passing_grade ? 'ناجح' : 'مكمل';
   };
+  if (
+    maxCompletionSubjects !== null &&
+    cardMode === 'complete' &&
+    displayGrades.filter((grade) => statusAtBasis(grade) === 'مكمل').length > maxCompletionSubjects
+  ) {
+    displayGrades = displayGrades.map((grade) => (
+      grade.result_status === 'مكمل' ? { ...grade, result_status: 'راسب' as const } : grade
+    ));
+  }
   const hasFailure = displayGrades.some((grade) => statusAtBasis(grade) === 'راسب');
   const hasCompletion = displayGrades.some((grade) => statusAtBasis(grade) === 'مكمل');
   const overallResultStatus: ResultCardOverallStatus = cardMode === 'partial'
@@ -397,7 +411,7 @@ export function evaluateResultCard(
   const overallAverage = countedEvaluatedGrades.length > 0 &&
     incompleteCountedSubjects.length === 0 &&
     effectiveGrades.length === countedEvaluatedGrades.length
-    ? roundedAverage(effectiveGrades)
+    ? roundedAverage(effectiveGrades, settings.fraction_rounding_mode)
     : null;
 
   return {

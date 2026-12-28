@@ -337,7 +337,7 @@ function GenerateStudentTab({ schoolId }: { schoolId: number | null }) {
               <option value="">— اختر طالب —</option>
               {students.map((s) => (
                 <option key={s.id} value={String(s.id)}>
-                  {s.full_name} ({toArabicDigits(s.student_number)})
+                  {s.full_name} ({s.student_number})
                 </option>
               ))}
             </select>

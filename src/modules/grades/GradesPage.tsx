@@ -13,7 +13,7 @@ import {
   getStudents, getClasses, getSections, getSubjects, getStudentSubjects, getStudentAcademicOutcome,
   saveStudentDecisionPoints
 } from '../../lib/api';
-import { toArabicDigits } from '../../lib/arabicDigits';
+import { parseGradeNumber, toArabicDigits } from '../../lib/arabicDigits';
 import type { GradeCalculationSettings } from '../../lib/gradeCalculations';
 import { displayGradeStatus } from '../../lib/gradePresentation';
 import { createPerKeyTaskQueue, mergeUpdatedRow } from '../../lib/perKeyTaskQueue';
@@ -251,6 +251,9 @@ function StudentGradesTab({ schoolId, canEdit, canInitialize, canManagePolicies 
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [studentName, setStudentName] = useState('');
   const [gradeSaveQueue] = useState(() => createPerKeyTaskQueue<number>());
+  // Latest saved rows, readable from a queued save before React re-renders.
+  const savedGrades = useRef<GradeRecord[]>([]);
+  savedGrades.current = grades;
   const inputColumns = useMemo(() => settings ? gradeInputColumns(settings) : [], [settings]);
 
   useEffect(() => {
@@ -328,8 +331,8 @@ function StudentGradesTab({ schoolId, canEdit, canInitialize, canManagePolicies 
   }
 
   async function handleSaveGrade(grade: GradeRecord, field: RawGradeField | 'notes', value: string) {
-    const num = field === 'notes' ? null : value === '' ? null : Number(value);
-    if (field !== 'notes' && value !== '' && (num === null || isNaN(num))) {
+    const num = field === 'notes' ? null : parseGradeNumber(value);
+    if (num !== null && Number.isNaN(num)) {
       setMessage({ text: `القيمة في حقل ${fieldNameArabic(field)} ليست رقمًا صحيحًا`, type: 'error' });
       setTimeout(() => setMessage(null), 3000);
       return;
@@ -342,10 +345,11 @@ function StudentGradesTab({ schoolId, canEdit, canInitialize, canManagePolicies 
 
     if (schoolId == null) return;
     const isCurrent = captureSchoolRequest();
-    const payload: Record<string, any> = { [field]: field === 'notes' ? value : num, revision: grade.revision };
     try {
       await gradeSaveQueue.enqueue(grade.id, async () => {
         if (!isCurrent()) return;
+        const saved = savedGrades.current.find(row => row.id === grade.id) ?? grade;
+        const payload: Record<string, any> = { [field]: field === 'notes' ? value : num, revision: saved.revision };
         const res = await updateGrade(grade.id, payload, schoolId);
         if (!isCurrent()) return;
 
@@ -362,6 +366,7 @@ function StudentGradesTab({ schoolId, canEdit, canInitialize, canManagePolicies 
         }
 
         const updated = { ...res.data, id: Number(res.data.id) } as Partial<GradeRecord> & Pick<GradeRecord, 'id'>;
+        savedGrades.current = mergeUpdatedRow(savedGrades.current, updated);
         setGrades((current) => mergeUpdatedRow(current, updated));
         const refreshed = await getStudentAcademicOutcome(Number(selectedStudentId));
         if (isCurrent() && refreshed.data) setAcademicOutcome(refreshed.data);
@@ -425,7 +430,7 @@ function StudentGradesTab({ schoolId, canEdit, canInitialize, canManagePolicies 
               <option value="">— اختر طالب —</option>
               {students.map((s) => (
                 <option key={s.id} value={String(s.id)}>
-                  {s.full_name} ({toArabicDigits(s.student_number)})
+                  {s.full_name} ({s.student_number})
                 </option>
               ))}
             </select>
@@ -540,9 +545,13 @@ function StudentGradesTab({ schoolId, canEdit, canInitialize, canManagePolicies 
                             defaultValue={displayNum(g[column.key])}
                             onBlur={(e) => {
                               const field = column.key as RawGradeField;
-                              const val = e.target.value.trim();
-                              const current = g[field] === null ? '' : toArabicDigits(String(g[field]));
-                              if (val !== current) void handleSaveGrade(g, field, val);
+                              const input = e.target;
+                              const typed = input.value;
+                              if (typed.trim() === displayNum(g[field])) return;
+                              // Whatever the outcome, the box must end up showing the stored grade.
+                              void handleSaveGrade(g, field, typed).then(() => {
+                                if (input.value === typed) input.value = displayNum(savedGrades.current.find(row => row.id === g.id)?.[field]);
+                              });
                             }}
                             onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
                             className="w-full px-1.5 py-1 text-center text-sm border border-gray-200 rounded focus:ring-1 focus:ring-primary-500 focus:border-primary-500"
@@ -608,6 +617,7 @@ function SectionGradesTab({ schoolId, canInitialize, userRole }: { schoolId: num
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [showConfirm, setShowConfirm] = useState(false);
 
+  const clearedCount = Object.values(edits).filter(value => value.trim() === '').length;
   const editableFields = useMemo(() => settings ? gradeInputColumns(settings).filter(column => column.editable) : [], [settings]);
   function mayDiscardEdits(): boolean {
     return Object.keys(edits).length === 0 || window.confirm('توجد درجات معدلة لم تُحفظ. هل تريد تجاهلها؟');
@@ -758,7 +768,6 @@ function SectionGradesTab({ schoolId, canInitialize, userRole }: { schoolId: num
       return;
     }
     const entries = Object.entries(edits)
-      .filter(([, v]) => v !== '')
       .map(([gradeId, value]) => ({
         grade_id: Number(gradeId),
         revision: grades.find(grade => grade.id === Number(gradeId))?.revision,
@@ -778,7 +787,6 @@ function SectionGradesTab({ schoolId, canInitialize, userRole }: { schoolId: num
     const isCurrent = captureSchoolRequest();
     setSaveLoading(true);
     const entries = Object.entries(edits)
-      .filter(([, v]) => v !== '')
       .map(([gradeId, value]) => ({
         grade_id: Number(gradeId),
         revision: grades.find(grade => grade.id === Number(gradeId))?.revision,
@@ -811,7 +819,8 @@ function SectionGradesTab({ schoolId, canInitialize, userRole }: { schoolId: num
           <div className="bg-white rounded-xl p-6 max-w-md w-full mx-4 shadow-lg">
             <h3 className="text-lg font-bold text-gray-900 mb-2">تأكيد الحفظ</h3>
             <p className="text-sm text-gray-600 mb-4">
-              هل أنت متأكد من حفظ التغييرات على {toArabicDigits(String(Object.keys(edits).filter((k) => edits[Number(k)] !== '').length))} طالب؟
+              هل أنت متأكد من حفظ التغييرات على {toArabicDigits(String(Object.keys(edits).length))} طالب؟
+              {clearedCount > 0 && <span className="mt-2 block font-semibold text-red-700">سيتم مسح درجة {toArabicDigits(String(clearedCount))} طالب.</span>}
             </p>
             <div className="flex gap-2 justify-end">
               <button onClick={() => setShowConfirm(false)} className="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">إلغاء</button>
@@ -865,7 +874,7 @@ function SectionGradesTab({ schoolId, canInitialize, userRole }: { schoolId: num
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <p className="text-sm text-gray-600">{toArabicDigits(String(grades.length))} طالب</p>
-            <button onClick={handleBulkSave} disabled={saveLoading || !fieldToEdit || Object.keys(edits).filter((k) => edits[Number(k)] !== '').length === 0} className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50">
+            <button onClick={handleBulkSave} disabled={saveLoading || !fieldToEdit || Object.keys(edits).length === 0} className="flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50">
               {saveLoading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
               حفظ الجميع
             </button>
@@ -892,7 +901,7 @@ function SectionGradesTab({ schoolId, canInitialize, userRole }: { schoolId: num
                           value={edits[g.id] ?? displayNum((g as any)[fieldToEdit])}
                           onChange={(e) => setEdits((prev) => {
                             const next = { ...prev };
-                            if (e.target.value === '' || e.target.value === displayNum((g as any)[fieldToEdit])) delete next[g.id];
+                            if (e.target.value.trim() === displayNum((g as any)[fieldToEdit])) delete next[g.id];
                             else next[g.id] = e.target.value;
                             return next;
                           })}
@@ -1220,7 +1229,7 @@ function HistoryTab({ schoolId }: { schoolId: number | null }) {
             <option value="">— اختر طالب —</option>
             {students.map((s) => (
               <option key={s.id} value={String(s.id)}>
-                {s.full_name} ({toArabicDigits(s.student_number)})
+                {s.full_name} ({s.student_number})
               </option>
             ))}
           </select>

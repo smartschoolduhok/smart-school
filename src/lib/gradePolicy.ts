@@ -89,6 +89,9 @@ export interface GradePolicyEvaluationOptions {
   manual_allocations?: Record<number, number>;
 }
 
+/** Completion-subject limit suggested for new policies and applied while a class has none. */
+export const DEFAULT_MAX_COMPLETION_SUBJECTS = 3;
+
 const EPSILON = 1e-9;
 
 function finiteNumber(value: unknown): value is number {
@@ -99,16 +102,21 @@ function roundStable(value: number): number {
   return Math.round((value + Number.EPSILON) * 1000) / 1000;
 }
 
+/** Apply the policy's fraction handling to one computed grade or average. */
+export function roundGradeFraction(value: number, mode: FractionRoundingMode = 'nearest'): number {
+  const stable = roundStable(value);
+  if (mode === 'ceil') return Math.ceil(stable);
+  if (mode === 'none') return stable;
+  return Math.round(value);
+}
+
 function truthyFlag(value: number | boolean | undefined): boolean {
   return value === true || value === 1;
 }
 
 function roundedAverage(values: number[], mode: FractionRoundingMode): number | null {
   if (values.length === 0) return null;
-  const value = values.reduce((sum, item) => sum + item, 0) / values.length;
-  if (mode === 'ceil') return Math.ceil(value);
-  if (mode === 'nearest') return Math.round(value);
-  return roundStable(value);
+  return roundGradeFraction(values.reduce((sum, item) => sum + item, 0) / values.length, mode);
 }
 
 export function validateAcademicGradePolicy(

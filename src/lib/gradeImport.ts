@@ -1,3 +1,4 @@
+import { toWesternDigits } from './arabicDigits.ts';
 import { calculateGrades, type CalculatedGradeValues, type GradeCalculationSettings, type RawGradeValues } from './gradeCalculations.ts';
 import { enabledRawGradeFields, RAW_GRADE_FIELD_LABELS } from './gradeScheme.ts';
 import { isExcelErrorValue, normalizeHeader, normalizeSectionName, normalizeSubjectName } from './excel/normalizers.ts';
@@ -281,7 +282,7 @@ export function analyzeGradeZeroPatterns(
       if (rawValue == null || isExcelErrorValue(rawValue)) continue;
       const text = String(rawValue).trim();
       if (EMPTY_MARKERS.has(text) || !NUMERIC_GRADE_PATTERN.test(text)) continue;
-      const numeric = Number(text);
+      const numeric = Number(toWesternDigits(text));
       if (!Number.isFinite(numeric)) continue;
       numericCount += 1;
       if (numeric === 0) zeroCount += 1;
@@ -515,12 +516,13 @@ function parseGradeCell(
   if (value == null || EMPTY_MARKERS.has(text)) {
     return clearEmptyFields ? { kind: 'blank', imported: true, value: null } : { kind: 'blank', imported: false };
   }
-  if (!NUMERIC_GRADE_PATTERN.test(text)) {
+  const numericText = toWesternDigits(text);
+  if (!NUMERIC_GRADE_PATTERN.test(numericText)) {
     const action = specialValueActions.get(normalizeGradeSpecialMarker(text));
     if (action) return { kind: 'special_marker', imported: false, action, marker: text };
     return { kind: 'invalid_text', imported: false, error: `القيمة "${text}" في ${field} ليست درجة رقمية ولم يتم تفسيرها كقيمة خاصة` };
   }
-  const numeric = Number(text);
+  const numeric = Number(numericText);
   if (!Number.isFinite(numeric) || numeric < 0 || numeric > settings.max_grade) {
     return { kind: 'invalid_text', imported: false, error: `القيمة في ${field} يجب أن تكون بين ٠ و ${settings.max_grade}` };
   }

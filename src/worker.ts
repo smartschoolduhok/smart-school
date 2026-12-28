@@ -117,6 +117,7 @@ import { normalizeSectionName, RAW_GRADE_FIELDS, type RawGradeField } from './li
 import { calculateGrades, type RawGradeValues } from './lib/gradeCalculations'
 import {
   academicStatusLabel,
+  DEFAULT_MAX_COMPLETION_SUBJECTS,
   evaluateStudentAcademicPolicy,
   ministerialEligibilityLabel,
   validateAcademicGradePolicy,
@@ -136,6 +137,7 @@ import {
   normalizeAcademicGradePolicyRow,
   resolveAcademicYearId,
 } from './lib/gradePolicyDb'
+import { parseGradeNumber } from './lib/arabicDigits'
 import { RECALCULATE_SCHOOL_GRADES_SQL } from './lib/gradeRecalculationSql'
 import {
   DEFAULT_GRADE_SCHEME_SETTINGS,
@@ -7120,11 +7122,9 @@ app.post('/api/student-subjects/bulk-deactivate', requireSameSchoolOrAdmin(), re
 // ===========================================
 
 function validateGradeValue(value: any, maxGrade: number, fieldName: string): { ok: boolean; error?: string; numeric?: number | null } {
-  if (value === '' || value === null || value === undefined) {
-    return { ok: true, numeric: null };
-  }
-  const num = Number(value);
-  if (isNaN(num)) {
+  const num = parseGradeNumber(value);
+  if (num === null) return { ok: true, numeric: null };
+  if (Number.isNaN(num)) {
     return { ok: false, error: `القيمة في حقل ${fieldName} ليست رقمًا صحيحًا` };
   }
   if (num < 0 || num > maxGrade) {
@@ -8540,7 +8540,8 @@ app.put('/api/grades/:id', requireRoles(GRADE_MANAGEMENT_ROLES), async (c) => {
     for (const field of auditFields) {
       if (body[field] !== undefined) {
         const oldVal = gradeRow[field] === null || gradeRow[field] === undefined ? '' : String(gradeRow[field]);
-        const newVal = body[field] === '' || body[field] === null || body[field] === undefined ? '' : String(body[field]);
+        const written = updates[field];
+        const newVal = written === null || written === undefined ? '' : String(written);
         if (oldVal !== newVal) {
           auditStatements.push(db.prepare(`
             INSERT INTO grade_change_logs (
@@ -8670,7 +8671,8 @@ app.post('/api/grades/bulk-entry', requireRoles(GRADE_MANAGEMENT_ROLES), async (
       for (const field of auditFields) {
         if (entry[field] !== undefined) {
           const oldVal = gradeRow[field] === null || gradeRow[field] === undefined ? '' : String(gradeRow[field]);
-          const newVal = entry[field] === '' || entry[field] === null || entry[field] === undefined ? '' : String(entry[field]);
+          const written = updates[field];
+          const newVal = written === null || written === undefined ? '' : String(written);
           if (oldVal !== newVal) {
             auditChanges.push({
               field,
@@ -9579,6 +9581,7 @@ async function loadResultCardEvaluation(
       effectiveGradeSettings.general_exemption_min_subject_grade ?? 75,
     exemption_enabled: effectiveGradeSettings.exemption_enabled,
     minimum_monthly_exams_per_term: effectiveGradeSettings.minimum_monthly_exams_per_term,
+    fraction_rounding_mode: effectiveGradeSettings.fraction_rounding_mode,
     ...normalizeGradeSchemeSettings(effectiveGradeSettings),
   };
   const calculatedGradeRows: ResultCardGrade[] = (policy
@@ -9590,6 +9593,7 @@ async function loadResultCardEvaluation(
     settings,
     academicYear,
     policy?.policy_kind === 'terminal' ? 'annual_effort' : 'effective_grade',
+    policy ? null : DEFAULT_MAX_COMPLETION_SUBJECTS,
   );
   const academicOutcome = policy && evaluation.ok
     ? evaluateStudentAcademicPolicy(policy, (subjectRows.results || []).map(subject => {
@@ -9616,8 +9620,8 @@ async function loadResultCardEvaluation(
         ...evaluation,
         summary: {
           ...evaluation.summary,
-          ...(policy?.policy_kind === 'terminal' ? {
-            pass_count: visiblePolicySubjects.filter(subject => subject.status === 'pass').length,
+          ...(policy?.policy_kind === 'terminal' || academicOutcome.complete ? {
+            pass_count: visiblePolicySubjects.filter(subject => subject.status !== 'fail' && subject.status !== 'incomplete').length,
             completion_count: academicOutcome.academic_status === 'completion'
               ? visiblePolicySubjects.filter(subject => subject.status === 'fail').length : 0,
             fail_count: academicOutcome.academic_status === 'fail'
@@ -9868,7 +9872,10 @@ async function buildResultCardSnapshot(
       policy_source_grade: policySubject.source_grade,
       decision_points: policySubject.decision_points,
       adjusted_grade: policySubject.adjusted_grade,
-      academic_status: policySubject.status,
+      // Name a subject below the pass mark the way the overall result does.
+      academic_status: policySubject.status === 'fail' && academicOutcome?.academic_status === 'completion'
+        ? 'completion'
+        : policySubject.status,
     } : grade;
   });
   const resultCardSummary = academicOutcome ? {
@@ -10002,6 +10009,7 @@ async function createResultCardForStudent(
   user: UserContext,
   student: ResultCardStudentSnapshot,
   options: ResultCardIssueOptions,
+  skipWithoutGrades = false,
 ): Promise<ResultCardCreation> {
   const token = generateVerificationToken();
   const cardNumber = generateCardNumber(student.school_id, student.id);
@@ -10014,6 +10022,10 @@ async function createResultCardForStudent(
   );
   if (!snapshot.ok) return snapshot;
   const { evaluation, cardData, generatedAt } = snapshot;
+  if (skipWithoutGrades && ![...evaluation.grades, ...evaluation.counted_grades]
+    .some(grade => RAW_GRADE_FIELDS.some(field => grade[field] != null))) {
+    return { ok: false, status: 400, code: 'no_grades_entered', error: 'لم تُدخل أي درجة لهذا الطالب بعد' };
+  }
 
   const existingActive = await db.prepare(`
     SELECT id FROM result_cards
@@ -10389,7 +10401,7 @@ app.post(
           continue;
         }
 
-        const created = await createResultCardForStudent(db, user, student, parsedOptions.options);
+        const created = await createResultCardForStudent(db, user, student, parsedOptions.options, true);
         if (!created.ok) {
           skipped.push({
             student_id: row.id,

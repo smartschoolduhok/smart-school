@@ -12,7 +12,7 @@ import {
   transitionGradePolicy,
   updateGradePolicy,
 } from '../../lib/api';
-import type { AcademicGradePolicy } from '../../lib/gradePolicy';
+import { DEFAULT_MAX_COMPLETION_SUBJECTS, type AcademicGradePolicy } from '../../lib/gradePolicy';
 import { toArabicDigits } from '../../lib/arabicDigits';
 import { useSchoolRequestGuard } from '../../hooks/useSchoolRequestGuard';
 import { appConfirm } from '../../components/AppDialogs';
@@ -25,7 +25,7 @@ const EMPTY_POLICY: AcademicGradePolicy = {
   decision_points: 0,
   decision_allocation_mode: 'optimal',
   decision_points_outcome_only: 1,
-  max_completion_subjects: 3,
+  max_completion_subjects: DEFAULT_MAX_COMPLETION_SUBJECTS,
   exemption_enabled: 1,
   individual_exemption_grade: 90,
   general_exemption_average_grade: 85,
@@ -142,7 +142,7 @@ export function GradePoliciesTab({ schoolId }: { schoolId: number | null }) {
       setForm(current => ({
         ...current,
         policy_kind: 'terminal', exemption_enabled: 0,
-        decision_points: 10, max_completion_subjects: 3,
+        decision_points: 10, max_completion_subjects: DEFAULT_MAX_COMPLETION_SUBJECTS,
         ministerial_entry_mode: 'pass_or_completion', ministerial_max_failed_subjects: 3,
         minimum_monthly_exams_per_term: 1,
       }));
@@ -150,7 +150,7 @@ export function GradePoliciesTab({ schoolId }: { schoolId: number | null }) {
       setForm(current => ({
         ...current,
         policy_kind: 'non_terminal', exemption_enabled: 1,
-        decision_points: 5, max_completion_subjects: 3,
+        decision_points: 5, max_completion_subjects: DEFAULT_MAX_COMPLETION_SUBJECTS,
         ministerial_entry_mode: 'none', ministerial_max_failed_subjects: 0,
         minimum_monthly_exams_per_term: 1,
       }));

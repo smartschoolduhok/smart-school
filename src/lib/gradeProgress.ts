@@ -5,7 +5,7 @@ export type ProgressPeriod=keyof typeof PROGRESS_PERIODS;
 export interface GradeProgressSnapshot { student_name:string; student_number:string;year_name:string;class_name:string;section_name:string|null;period:ProgressPeriod;period_label:string;max_grade:number;subjects:Array<{subject_name:string;score:number|null}>;missing_count:number; }
 export interface GradeProgressReport { report_key:string;status:'published'|'withdrawn';revision:number;created_at:number;snapshot:GradeProgressSnapshot; }
 export function progressSnapshot(source:Record<string,any>,period:ProgressPeriod):GradeProgressSnapshot {
- const settings={max_grade:100,passing_grade:50,exemption_grade:90,...source.settings,minimum_monthly_exams_per_term:source.minimum_monthly};
+ const settings={max_grade:100,passing_grade:50,exemption_grade:90,...source.settings,minimum_monthly_exams_per_term:source.minimum_monthly,fraction_rounding_mode:source.fraction_rounding};
  const subjects=source.grades.map((g:Record<string,any>)=>{
   const derived=calculateGrades(g,settings);
   const score=period==='first_term'?derived.first_term_average:period==='second_term'?derived.second_term_average:g[period];

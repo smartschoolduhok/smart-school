@@ -93,7 +93,8 @@ function createRecalculationDatabase() {
       individual_exemption_grade REAL NOT NULL,
       exemption_enabled INTEGER NOT NULL,
       minimum_monthly_exams_per_term INTEGER NOT NULL,
-      policy_kind TEXT NOT NULL
+      policy_kind TEXT NOT NULL,
+      fraction_rounding_mode TEXT NOT NULL DEFAULT 'nearest'
     );
   `);
   return db;
@@ -176,6 +177,29 @@ function assertSqlMatchesCalculator(row, settings) {
   );
   for (const field of derivedGradeColumns) assert.equal(row[field], expected[field], field);
 }
+
+test('the policy fraction handling reaches every computed grade, in the API calculator and in SQL', () => {
+  const raw = { first_month: 49, second_month: 49, mid_year_exam: 50, third_month: 49, fourth_month: 49, final_exam: 40 };
+  const expected = { ceil: [50, 45], nearest: [49, 45], none: [49.333, 44.667] };
+  for (const [mode, [effort, final]] of Object.entries(expected)) {
+    const db = createRecalculationDatabase();
+    const settings = replaceSettings(db);
+    db.exec(`INSERT INTO academic_years(id,school_id,is_active) VALUES(1,1,1);
+      INSERT INTO academic_grade_policies(id,school_id,academic_year_id,class_id,is_current,status,pass_mark,
+        individual_exemption_grade,exemption_enabled,minimum_monthly_exams_per_term,policy_kind,fraction_rounding_mode)
+      VALUES(1,1,1,1,1,'approved',50,90,1,2,'non_terminal','${mode}')`);
+    insertGrade(db, raw);
+    recalculateSchool(db);
+    const row = readGrade(db);
+    assert.equal(row.annual_effort, effort, mode);
+    assert.equal(row.final_grade, final, mode);
+    assertSqlMatchesCalculator(row, { ...settings, fraction_rounding_mode: mode });
+    db.close();
+  }
+  // An exact average must not be pushed up by floating point noise.
+  const exact = calculateGrades({ ...raw, first_month: 49.1, second_month: 50.9, mid_year_exam: 50, third_month: 49.9, fourth_month: 50.1 }, { ...thresholds, fraction_rounding_mode: 'ceil' });
+  assert.equal(exact.annual_effort, 50);
+});
 
 test('legacy settings normalize to the unchanged monthly/exam scheme', () => {
   assert.deepEqual(normalizeGradeSchemeSettings(thresholds), DEFAULT_GRADE_SCHEME_SETTINGS);
