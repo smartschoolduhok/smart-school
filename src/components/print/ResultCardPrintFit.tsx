@@ -27,6 +27,8 @@ export const ResultCardPrintFit = forwardRef<
     const content = contentRef.current;
     if (!viewport || !content) return 1;
 
+    // Measure at natural size: a previous scale also widens the content.
+    viewport.style.setProperty('--result-card-print-scale', '1');
     const scale = calculateSinglePagePrintScale({
       availableWidth: viewport.clientWidth,
       availableHeight: viewport.clientHeight,

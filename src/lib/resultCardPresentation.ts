@@ -368,9 +368,17 @@ export function buildOfficialResultCardColumns(
     !keys.includes('policy_source_grade')
   ) keys.push('policy_source_grade');
 
+  // The compact non-terminal card always shows the grade its result is based on.
+  const showsDecidingGrade = policyKind === 'non_terminal' && display.grade_detail_mode === 'annual';
+  if (showsDecidingGrade) keys.push('effective_grade');
+
   keys.push('decision_points', 'adjusted_grade', 'academic_status');
   if (display.show_exemption_detail) keys.push('exemption_detail');
-  return [...new Set(keys)].map(descriptor);
+  return [...new Set(keys)].map(key => (
+    showsDecidingGrade && key === 'effective_grade'
+      ? { ...descriptor('final_grade'), key }
+      : descriptor(key)
+  ));
 }
 
 export function buildResultCardColumns(

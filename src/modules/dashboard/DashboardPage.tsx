@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, Calendar, ChevronDown, ChevronLeft, GraduationCap, Loader2, School, Users } from 'lucide-react';
-import { formatArabicNumber, toArabicDigits } from '../../lib/arabicDigits';
+import { formatArabicNumber } from '../../lib/arabicDigits';
 import { useAuth } from '../../hooks/useAuth';
 import { getDashboardStats, getStudents } from '../../lib/api';
 import { getDailyNavigationItems, getVisibleNavigationGroups } from '../../components/navigation';
@@ -86,7 +86,7 @@ export default function DashboardPage() {
 
       {isParent && (linkedStudents.length === 0
         ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-8 text-center"><GraduationCap className="mx-auto mb-3 text-amber-600" size={38} /><h2 className="font-bold text-slate-900">لا يوجد طالب مرتبط بالحساب</h2><p className="mt-2 text-sm text-amber-800">اطلب من إدارة المدرسة ربط حسابك بملف الطالب.</p></div>
-        : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{linkedStudents.map(student => <Link key={student.id} to={`/students/${student.id}`} className="rounded-xl border border-slate-200 bg-white p-5 text-right hover:border-primary-300 hover:shadow-sm"><span className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-primary-50 text-primary-700"><GraduationCap size={22} /></span><h2 className="font-bold text-slate-900">{student.full_name}</h2><p className="mt-1 text-xs text-slate-500">{toArabicDigits(student.student_number)}</p><p className="mt-3 text-sm text-slate-600">{student.class_name || 'لا يوجد صف حالي'}{student.section_name ? ` / ${student.section_name}` : ''}</p></Link>)}</div>)}
+        : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{linkedStudents.map(student => <Link key={student.id} to={`/students/${student.id}`} className="rounded-xl border border-slate-200 bg-white p-5 text-right hover:border-primary-300 hover:shadow-sm"><span className="mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-primary-50 text-primary-700"><GraduationCap size={22} /></span><h2 className="font-bold text-slate-900">{student.full_name}</h2><p className="mt-1 text-xs text-slate-500">{student.student_number}</p><p className="mt-3 text-sm text-slate-600">{student.class_name || 'لا يوجد صف حالي'}{student.section_name ? ` / ${student.section_name}` : ''}</p></Link>)}</div>)}
 
       <section aria-labelledby="daily-actions-heading" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
         <h2 id="daily-actions-heading" className="text-base font-bold text-slate-900">وصول سريع</h2>

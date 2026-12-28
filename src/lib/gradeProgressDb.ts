@@ -16,6 +16,7 @@ function sourceQuery(c:C,school:number,student:number) {
  SELECT json_object('student_id',s.id,'student_name',s.full_name,'student_number',s.student_number,'year_id',y.id,'year_name',y.name,'enrollment_id',e.id,'class_id',e.class_id,'section_id',e.section_id,'class_name',cl.name,'section_name',sec.name,
  'settings',json(coalesce((SELECT json_object('max_grade',max_grade,'first_term_input_mode',first_term_input_mode,'second_term_input_mode',second_term_input_mode,'mid_year_exam_enabled',mid_year_exam_enabled) FROM grade_settings WHERE school_id=s.school_id),'{}')),
  'minimum_monthly',coalesce((SELECT minimum_monthly_exams_per_term FROM academic_grade_policies WHERE school_id=s.school_id AND academic_year_id=y.id AND class_id=e.class_id AND status IN ('approved','locked') ORDER BY version DESC LIMIT 1),2),
+ 'fraction_rounding',coalesce((SELECT fraction_rounding_mode FROM academic_grade_policies WHERE school_id=s.school_id AND academic_year_id=y.id AND class_id=e.class_id AND status IN ('approved','locked') ORDER BY version DESC LIMIT 1),'nearest'),
  'grades',json((SELECT json_group_array(json(value)) FROM (SELECT json_object('id',g.id,'revision',g.revision,'assignment_id',ss.id,'subject_id',subject.id,'subject_name',subject.name,${fields}) value
  FROM student_subjects ss JOIN subjects subject ON subject.id=ss.subject_id AND subject.school_id=ss.school_id AND subject.status='active'
  LEFT JOIN grades g ON g.student_subject_id=ss.id AND g.school_id=ss.school_id AND g.is_active=1

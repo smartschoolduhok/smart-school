@@ -46,6 +46,8 @@ interface StudentInfoItem {
   labelEn: string;
   value: string;
   prominent?: boolean;
+  /** Identifiers mix letters, digits and dashes; they read left to right, unchanged. */
+  identifier?: boolean;
 }
 
 function BilingualLabel({ ar, en, inverse = false }: { ar: string; en: string; inverse?: boolean }) {
@@ -181,10 +183,10 @@ export function ResultCardDocument({
     student.student_number !== undefined &&
     student.student_number !== ''
   ) {
-    studentIdentityItems.push({ label: 'رقم الطالب', labelEn: 'Student number', value: displayValue(student.student_number) });
+    studentIdentityItems.push({ label: 'رقم الطالب', labelEn: 'Student number', value: String(student.student_number), identifier: true });
   }
   if (!isModernDesign && card.status !== 'preview' && card.card_number) {
-    studentIdentityItems.push({ label: 'رقم الكارت', labelEn: 'Card number', value: displayValue(card.card_number) });
+    studentIdentityItems.push({ label: 'رقم الكارت', labelEn: 'Card number', value: String(card.card_number), identifier: true });
   }
 
   const academicPlacementItems: StudentInfoItem[] = [];
@@ -193,7 +195,7 @@ export function ResultCardDocument({
 
   const optionalStudentInfoItems: StudentInfoItem[] = [];
   if (displaySettings.show_exam_number && student.exam_number) {
-    optionalStudentInfoItems.push({ label: 'الرقم الامتحاني', labelEn: 'Exam number', value: displayValue(student.exam_number) });
+    optionalStudentInfoItems.push({ label: 'الرقم الامتحاني', labelEn: 'Exam number', value: String(student.exam_number), identifier: true });
   }
   if (displaySettings.show_gender && studentGender) {
     optionalStudentInfoItems.push({ label: 'الجنس', labelEn: 'Gender', value: studentGender });
@@ -405,7 +407,7 @@ export function ResultCardDocument({
                 className={`min-w-0 border-r-2 pr-2 ${item.prominent ? 'col-span-2 sm:col-span-1' : ''} ${isModernDesign ? 'border-blue-900' : 'border-slate-400'}`}
               >
                 <div className="text-[9px] font-bold text-slate-500 sm:text-[10px]"><BilingualLabel ar={item.label} en={item.labelEn} /></div>
-                <div className={`break-words text-xs leading-snug text-slate-900 sm:text-sm ${item.prominent ? 'font-black' : 'font-bold'}`}>{item.value}</div>
+                <div className={`break-words text-xs leading-snug text-slate-900 sm:text-sm ${item.prominent ? 'font-black' : 'font-bold'}`}>{item.identifier ? <bdi dir="ltr">{item.value}</bdi> : item.value}</div>
               </div>
             ))}
           </div>

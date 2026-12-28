@@ -331,6 +331,22 @@ test('supplementary exam remains optional until entered and preserves مكمل',
   assert.equal(result.summary.overall_result_status, 'مكمل');
 });
 
+test('a card without an annual policy still limits the number of supplementary subjects', () => {
+  const failing = id => monthlyGrade(id, { final_grade: 20, effective_grade: 20, result_status: 'مكمل' });
+  const evaluate = count => evaluateResultCard(
+    [1, 2, 3, 4, 5].map(id => subject(id)),
+    [1, 2, 3, 4, 5].map(id => id <= count ? failing(id) : monthlyGrade(id)),
+    monthlySettings, academicYear, 'effective_grade', 3,
+  );
+  const within = evaluate(3);
+  assert.equal(within.summary.overall_result_status, 'مكمل');
+  assert.equal(within.summary.completion_count, 3);
+  const over = evaluate(4);
+  assert.equal(over.summary.overall_result_status, 'راسب');
+  assert.deepEqual([over.summary.pass_count, over.summary.completion_count, over.summary.fail_count], [1, 0, 4]);
+  assert.equal(over.grades[0].result_status, 'راسب');
+});
+
 test('failure takes priority over supplementary status on a complete card', () => {
   const result = evaluateResultCard(
     [subject(1), subject(2)],
@@ -870,6 +886,7 @@ test('official policy cards use compact decision-focused bilingual columns', () 
     'annual_effort',
     'final_exam',
     'completion_exam',
+    'effective_grade',
     'decision_points',
     'adjusted_grade',
     'academic_status',
@@ -1459,9 +1476,12 @@ test('Result Card print route measures rendered content inside one explicit A4 c
   assert.match(printStyles, /@page \{ size: A4; margin: 1\.5cm; \}/);
   assert.match(printStyles, /\.result-card-print-sheet \.result-card-print-viewport \{[\s\S]*?height: 267mm;[\s\S]*?overflow: hidden;/);
   assert.match(printStyles, /\.result-card-print-sheet \.result-card-print-fit \{[\s\S]*?position: absolute;[\s\S]*?transform: scale\(var\(--result-card-print-scale\)\);[\s\S]*?transform-origin: top right;/);
+  assert.match(printStyles, /width: calc\(100% \/ var\(--result-card-print-scale\)\);/);
+  // The preview shares the paper's card rules, so nothing is cut or measured differently on screen.
+  assert.ok(printStyles.indexOf('.result-card-print-sheet .result-card-table {') < printStyles.indexOf('@media print'));
   assert.match(printStyles, /\.print-a4\.result-card-print-sheet \{[\s\S]*?width: 180mm !important;[\s\S]*?height: 267mm !important;[\s\S]*?max-height: 267mm !important;[\s\S]*?padding: 0 !important;/);
   assert.doesNotMatch(printStyles, /\.print-a4\.result-card-print-sheet \{[\s\S]*?width: 210mm !important;/);
-  assert.match(printStyles, /\.result-card-print-sheet \.result-card-document \{[\s\S]*?min-height: 267mm !important;/);
+  assert.match(printStyles, /\.result-card-print-sheet \.result-card-document \{[\s\S]*?min-height: calc\(267mm \/ var\(--result-card-print-scale\)\) !important;/);
   assert.match(printStyles, /\.result-card-print-sheet \.result-card-modern \{[\s\S]*?box-shadow: none !important;/);
   assert.match(printStyles, /\.result-card-print-sheet \.result-card-table \{[\s\S]*?min-width: 0 !important;/);
   assert.match(printStyles, /\.result-card-print-sheet \.result-card-table-dense \{[\s\S]*?font-size: 9px !important;/);

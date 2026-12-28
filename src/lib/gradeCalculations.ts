@@ -2,6 +2,7 @@ import {
   normalizeGradeSchemeSettings,
   type GradeSchemeSettings,
 } from './gradeScheme.ts';
+import { roundGradeFraction, type FractionRoundingMode } from './gradePolicy.ts';
 
 export interface RawGradeValues {
   first_term_grade?: number | null;
@@ -23,6 +24,8 @@ export interface GradeCalculationSettings extends Partial<GradeSchemeSettings> {
   general_exemption_min_subject_grade?: number;
   exemption_enabled?: number | boolean;
   minimum_monthly_exams_per_term?: number;
+  /** How computed averages treat fractions; schools without a policy use 'nearest'. */
+  fraction_rounding_mode?: FractionRoundingMode;
 }
 
 export interface CalculatedGradeValues {
@@ -34,11 +37,6 @@ export interface CalculatedGradeValues {
   effective_grade: number | null;
   result_status: string | null;
   exemption_status: number;
-}
-
-function roundGrade(value: number | null | undefined): number | null {
-  if (value === null || value === undefined || Number.isNaN(value)) return null;
-  return Math.round(value);
 }
 
 function completeAverage(
@@ -57,6 +55,11 @@ export function calculateGrades(
   settings: GradeCalculationSettings,
 ): CalculatedGradeValues {
   const scheme = normalizeGradeSchemeSettings(settings);
+  const roundGrade = (value: number | null | undefined): number | null => (
+    value === null || value === undefined || Number.isNaN(value)
+      ? null
+      : roundGradeFraction(value, settings.fraction_rounding_mode)
+  );
   const minimumMonthlyExams = settings.minimum_monthly_exams_per_term === 1 ? 1 : 2;
   const firstTermAverage = scheme.first_term_input_mode === 'monthly'
     ? roundGrade(completeAverage([grade.first_month, grade.second_month], minimumMonthlyExams))

@@ -320,6 +320,78 @@ test('terminal cards use annual decisions while preserving raw finals and incomp
   assert.equal(partial.incomplete_subjects[0].missing_fields.includes('final_exam'), false);
 });
 
+async function approvePolicy(f, draft) {
+  const created = await api(f, 'owner', 'POST', '/api/grade-policies', draft);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const approved = await api(f, 'owner', 'POST', `/api/grade-policies/${created.body.data.id}/approve`, { school_id: 1, revision: created.body.data.revision });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+}
+
+test('grades accept both digit systems, reject other text, and can be cleared', async t => {
+  const f = gradeFixture(t);
+  const put = first_month => api(f, 'owner', 'PUT', '/api/grades/101', { school_id: 1, first_month });
+  const stored = () => f.db.prepare('SELECT first_month FROM grades WHERE id=101').get().first_month;
+  assert.equal((await put('٧٥')).status, 200);
+  assert.equal(stored(), 75);
+  assert.equal((await put('۶۵٫۵')).status, 200);
+  assert.equal(stored(), 65.5);
+  for (const bad of ['1e1', 'غائب', '7 5', '0x10', '٧٥٠', '-1']) assert.equal((await put(bad)).status, 400, bad);
+  assert.equal(stored(), 65.5);
+
+  const bulk = await api(f, 'owner', 'POST', '/api/grades/bulk-entry', { school_id: 1, entries: [{ grade_id: 101, first_month: '' }, { grade_id: 102, first_month: '٨٠' }] });
+  assert.equal(bulk.status, 200, JSON.stringify(bulk.body));
+  assert.equal(stored(), null);
+  assert.deepEqual(f.db.prepare('SELECT grade_id,old_value,new_value FROM grade_change_logs ORDER BY id').all().map(row => ({ ...row })), [
+    { grade_id: 101, old_value: '44', new_value: '75' },
+    { grade_id: 101, old_value: '75', new_value: '65.5' },
+    { grade_id: 101, old_value: '65.5', new_value: null },
+    { grade_id: 102, old_value: '35', new_value: '80' },
+  ]);
+});
+
+test('a non-terminal card agrees with itself after decision points', async t => {
+  const f = gradeFixture(t);
+  f.db.exec(`UPDATE grades SET first_month=30,mid_year_exam=30,third_month=30,final_exam=30 WHERE id=105;
+    UPDATE grades SET first_month=48,mid_year_exam=48,third_month=48,final_exam=48 WHERE id=106;`);
+  await approvePolicy(f, nonTerminalDraft);
+  const preview = async () => (await api(f, 'owner', 'POST', '/api/result-cards/preview-student/2', { school_id: 1 })).body.data.card.card_data_parsed;
+  const card = await preview();
+  assert.equal(card.summary.overall_result_status, 'مكمل');
+  assert.deepEqual([card.summary.pass_count, card.summary.completion_count, card.summary.fail_count], [1, 1, 0]);
+  assert.deepEqual(card.subjects.map(row => [row.effective_grade, row.decision_points, row.academic_status]), [[30, 0, 'completion'], [48, 2, 'pass']]);
+  const final = card.visible_columns.find(column => column.key === 'effective_grade');
+  assert.deepEqual([final.label, final.label_en], ['الدرجة النهائية', 'Final grade']);
+  assert.equal(card.column_averages.effective_grade, 39);
+
+  // The policy rounds up: 49, 50, 49 is an effort of 50 and must not cost a decision point.
+  f.db.exec('UPDATE grades SET first_month=49,mid_year_exam=50,third_month=49,final_exam=50 WHERE id=106');
+  const rounded = await preview();
+  assert.deepEqual([rounded.subjects[1].annual_effort, rounded.subjects[1].decision_points, rounded.subjects[1].academic_status], [50, 0, 'pass']);
+});
+
+test('a failed non-terminal student counts every failed subject as failed', async t => {
+  const f = gradeFixture(t);
+  f.db.exec('UPDATE grades SET first_month=30,mid_year_exam=30,third_month=30,final_exam=30 WHERE id IN (105,106)');
+  await approvePolicy(f, { ...nonTerminalDraft, max_completion_subjects: 1 });
+  const { summary, subjects } = (await api(f, 'owner', 'POST', '/api/result-cards/preview-student/2', { school_id: 1 })).body.data.card.card_data_parsed;
+  assert.equal(summary.overall_result_status, 'راسب');
+  assert.deepEqual([summary.pass_count, summary.completion_count, summary.fail_count], [0, 0, 2]);
+  assert.ok(subjects.every(row => row.academic_status === 'fail'));
+});
+
+test('issuing a section skips students who have no grades at all', async t => {
+  const f = gradeFixture(t);
+  f.db.exec('UPDATE grades SET first_month=NULL,mid_year_exam=NULL,third_month=NULL WHERE id BETWEEN 101 AND 104');
+  const issue = () => api(f, 'owner', 'POST', '/api/result-cards/generate-section', { school_id: 1, class_id: 1, section_id: 1 });
+  const empty = await issue();
+  assert.equal(empty.status, 200, JSON.stringify(empty.body));
+  assert.equal(empty.body.data.generated_count, 0);
+  assert.equal(empty.body.data.skipped[0].code, 'no_grades_entered');
+  assert.equal(f.db.prepare('SELECT COUNT(*) count FROM result_cards').get().count, 0);
+  f.db.exec('UPDATE grades SET first_month=70 WHERE id=101');
+  assert.equal((await issue()).body.data.generated_count, 1);
+});
+
 test('published analytics keeps malformed legacy JSON incomplete without failing valid cards', async t => {
   const f = gradeFixture(t);
   const insert = f.db.prepare(`

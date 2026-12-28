@@ -19,7 +19,8 @@ export const PRINT_CSS = `
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
-  width: 100%;
+  /* Widened by the inverse scale so a reduced card still fills the page width. */
+  width: calc(100% / var(--result-card-print-scale));
   transform: scale(var(--result-card-print-scale));
   transform-origin: top right;
 }
@@ -27,11 +28,130 @@ export const PRINT_CSS = `
 .result-card-print-sheet .result-card-document {
   width: 100% !important;
   max-width: none !important;
-  min-height: 267mm !important;
+  min-height: calc(267mm / var(--result-card-print-scale)) !important;
   margin: 0 !important;
   padding: 0 !important;
   gap: 2.2mm !important;
   box-shadow: none !important;
+}
+
+/* Shared by screen and print: the preview and the pre-print fit must match the paper. */
+.result-card-print-sheet .result-card-document {
+  font-size: 10px !important;
+}
+
+.result-card-print-sheet .result-card-modern {
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.result-card-print-sheet .result-card-custom-heading {
+  margin: 0 0 1mm !important;
+  padding: 0 !important;
+}
+
+.result-card-print-sheet .result-card-header {
+  padding: 5mm 4mm 2mm !important;
+  background: #fff !important;
+  color: #0f172a !important;
+}
+
+.result-card-print-sheet .result-card-header-rule {
+  background: #172554 !important;
+}
+
+.result-card-print-sheet .result-card-student-info {
+  padding: 1.5mm 2.5mm !important;
+}
+
+.result-card-print-sheet .result-card-header,
+.result-card-print-sheet .result-card-student-info,
+.result-card-print-sheet .result-card-notice,
+.result-card-print-sheet .result-card-summary,
+.result-card-print-sheet .result-card-footer {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.result-card-print-sheet .result-card-table-wrap {
+  overflow: visible !important;
+}
+
+.result-card-print-sheet .result-card-table {
+  width: 100% !important;
+  min-width: 0 !important;
+  table-layout: fixed;
+  font-size: 10.5px !important;
+  line-height: 1.25;
+}
+
+.result-card-print-sheet .result-card-table-dense {
+  font-size: 9px !important;
+  line-height: 1.15;
+}
+
+.result-card-print-sheet .result-card-table-extra-dense {
+  font-size: 8px !important;
+  line-height: 1.1;
+}
+
+.result-card-print-sheet .result-card-table th {
+  padding: 1.5mm 0.8mm !important;
+}
+
+.result-card-print-sheet .result-card-table td {
+  padding: 1mm 0.8mm !important;
+}
+
+.result-card-print-sheet .result-card-table thead {
+  display: table-header-group;
+}
+
+.result-card-print-sheet .result-card-table tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.result-card-print-sheet .result-card-last-subject-row {
+  break-after: avoid-page;
+  page-break-after: avoid;
+}
+
+.result-card-print-sheet .result-card-average-row {
+  break-before: avoid-page;
+  page-break-before: avoid;
+}
+
+.result-card-print-sheet .result-card-summary {
+  gap: 2mm !important;
+}
+
+.result-card-print-sheet .result-card-summary > div {
+  padding: 2mm !important;
+}
+
+.result-card-print-sheet .result-card-footer {
+  margin-top: auto !important;
+  padding-top: 2mm !important;
+}
+
+.result-card-print-sheet .result-card-footer .min-h-20 {
+  min-height: 17mm !important;
+}
+
+.result-card-print-sheet .result-card-footer .mt-7 {
+  margin-top: 6mm !important;
+}
+
+.result-card-print-sheet .result-card-footer-grid svg {
+  width: 22mm !important;
+  height: 22mm !important;
+}
+
+.result-card-print-sheet .result-card-footer-meta {
+  margin-top: 2mm !important;
+  padding-top: 1.5mm !important;
 }
 
 @media print {
@@ -240,123 +360,6 @@ export const PRINT_CSS = `
     page-break-inside: avoid;
   }
 
-  .result-card-print-sheet .result-card-document {
-    font-size: 10px !important;
-  }
-
-  .result-card-print-sheet .result-card-modern {
-    border: 0 !important;
-    border-radius: 0 !important;
-    box-shadow: none !important;
-  }
-
-  .result-card-print-sheet .result-card-custom-heading {
-    margin: 0 0 1mm !important;
-    padding: 0 !important;
-  }
-
-  .result-card-print-sheet .result-card-header {
-    padding: 5mm 4mm 2mm !important;
-    background: #fff !important;
-    color: #0f172a !important;
-  }
-
-  .result-card-print-sheet .result-card-header-rule {
-    background: #172554 !important;
-  }
-
-  .result-card-print-sheet .result-card-student-info {
-    padding: 1.5mm 2.5mm !important;
-  }
-
-  .result-card-print-sheet .result-card-header,
-  .result-card-print-sheet .result-card-student-info,
-  .result-card-print-sheet .result-card-notice,
-  .result-card-print-sheet .result-card-summary,
-  .result-card-print-sheet .result-card-footer {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
-  .result-card-print-sheet .result-card-table-wrap {
-    overflow: visible !important;
-  }
-
-  .result-card-print-sheet .result-card-table {
-    width: 100% !important;
-    min-width: 0 !important;
-    table-layout: fixed;
-    font-size: 10.5px !important;
-    line-height: 1.25;
-  }
-
-  .result-card-print-sheet .result-card-table-dense {
-    font-size: 9px !important;
-    line-height: 1.15;
-  }
-
-  .result-card-print-sheet .result-card-table-extra-dense {
-    font-size: 8px !important;
-    line-height: 1.1;
-  }
-
-  .result-card-print-sheet .result-card-table th {
-    padding: 1.5mm 0.8mm !important;
-  }
-
-  .result-card-print-sheet .result-card-table td {
-    padding: 1mm 0.8mm !important;
-  }
-
-  .result-card-print-sheet .result-card-table thead {
-    display: table-header-group;
-  }
-
-  .result-card-print-sheet .result-card-table tr {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
-  .result-card-print-sheet .result-card-last-subject-row {
-    break-after: avoid-page;
-    page-break-after: avoid;
-  }
-
-  .result-card-print-sheet .result-card-average-row {
-    break-before: avoid-page;
-    page-break-before: avoid;
-  }
-
-  .result-card-print-sheet .result-card-summary {
-    gap: 2mm !important;
-  }
-
-  .result-card-print-sheet .result-card-summary > div {
-    padding: 2mm !important;
-  }
-
-  .result-card-print-sheet .result-card-footer {
-    margin-top: auto !important;
-    padding-top: 2mm !important;
-  }
-
-  .result-card-print-sheet .result-card-footer .min-h-20 {
-    min-height: 17mm !important;
-  }
-
-  .result-card-print-sheet .result-card-footer .mt-7 {
-    margin-top: 6mm !important;
-  }
-
-  .result-card-print-sheet .result-card-footer-grid svg {
-    width: 22mm !important;
-    height: 22mm !important;
-  }
-
-  .result-card-print-sheet .result-card-footer-meta {
-    margin-top: 2mm !important;
-    padding-top: 1.5mm !important;
-  }
 }
 
 @media screen {
@@ -461,10 +464,6 @@ export const PRINT_CSS = `
     line-height: 1.8;
     text-align: justify;
     white-space: pre-wrap;
-  }
-
-  .print-a4.result-card-print-sheet .result-card-document {
-    min-height: 267mm !important;
   }
 
   .print-a4.receipt-a4-sheet {
