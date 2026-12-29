@@ -88,8 +88,9 @@ test('the D1 load file keeps every statement under the D1 limit, loads parents f
   const { sql } = exportFixture();
   const { sql: dump } = extractSchool(sql, { schoolId: 1 });
   // A large JSON snapshot, like a timetable version, must survive splitting and its json_valid CHECK.
+  // created_at is explicit, as in a real export: its default is the clock, which can tick between the two loads.
   const big = JSON.stringify({ entries: Array.from({ length: 4000 }, (_, i) => ({ i, name: 'حصة رياضيات ' + i })) });
-  const withBig = dump + `\nINSERT INTO import_jobs (id, school_id, import_type, status, summary_json) VALUES (9001, 1, 'students', 'completed', ${sqlLiteral(big)});\n`;
+  const withBig = dump + `\nINSERT INTO import_jobs (id, school_id, import_type, status, summary_json, created_at) VALUES (9001, 1, 'students', 'completed', ${sqlLiteral(big)}, 1700000000);\n`;
   const { sql: load, report } = d1LoadSql(withBig, { maxStatementBytes: 20000 });
   assert.ok(report.chunkedValues >= 1, 'the big value is split');
   assert.ok(report.longestStatement <= 20000);
